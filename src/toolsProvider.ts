@@ -2478,6 +2478,8 @@ export const toolsProvider: ToolsProvider = async (ctl) => {
       async ({ task, agent_role = "general", context = "", allow_tools = false }) => {
         let endpoint = pluginConfig.get("secondaryAgentEndpoint");
         let modelId = pluginConfig.get("secondaryModelId");
+        // Trim stray whitespace so the id can match a loaded instance.
+        if (typeof modelId === "string") modelId = modelId.trim();
         const useMainModel = pluginConfig.get("useMainModelForSubAgent");
         let handoffMessage: string | undefined = undefined;
         let finalResponse = "";
@@ -2597,6 +2599,7 @@ Always assume relative paths are from this directory.`;
           while (loops < loopLimit) {
             try {
               let data: { choices: Array<{ message: Record<string, unknown>; finish_reason: string | null }> } | undefined;
+              let servedModel: string | null = null;
               for (let attempt = 1; attempt <= 3; attempt++) {
                 let aggContent = "";
                 let aggReasoning = "";
@@ -2639,6 +2642,7 @@ Always assume relative paths are from this directory.`;
                         if (payload === "[DONE]" || !payload) continue;
                         let event: any;
                         try { event = JSON.parse(payload); } catch { continue; }
+                        if (event && typeof event.model === "string") servedModel = event.model;
                         const choice0 = event?.choices?.[0];
                         const delta = choice0?.delta || {};
                         if (typeof delta.content === "string") aggContent += delta.content;
@@ -2695,6 +2699,9 @@ Always assume relative paths are from this directory.`;
                   break;
                 }
                 await new Promise((r) => setTimeout(r, 2000 * attempt));
+              }
+              if (servedModel && modelId && servedModel !== modelId) {
+                console.log(`[Sub-Agent] WARN model fallback: requested "${modelId}" - served by "${servedModel}"`);
               }
               const message = data?.choices?.[0]?.message;
               const parsedMessage = parseSubAgentResponseMessage(message);
@@ -3066,7 +3073,11 @@ Always assume relative paths are from this directory.`;
 
                 // Check for explicit completion phrase or strict loop limit
                  const planningLikeText = /(?:\bI(?:'ll| will)\b|\blet me\b|\bnext\b|\bfirst\b)/i.test(trimmed);
+                 // A tool call echoed as prose (some models leak their native XML tool-call
+                 // format into content) is not a final answer, no matter how long it is.
+                 const echoShape = /^[\u001c\s]*<\s*function[\s=>]/i.test(trimmed);
                  const shouldTreatAsFinalResponse =
+                   !echoShape &&
                    trimmed.length >= 120 &&
                    !planningLikeText;
 
@@ -3081,7 +3092,9 @@ Always assume relative paths are from this directory.`;
                    msgList.push({ role: "assistant", content: content });
                  }
 
-                 let reminder = "SYSTEM NOTICE: You did not call a tool. If you are finished, output 'TASK_COMPLETED'. If you cannot complete the task, output 'TASK_FAILED'. If not, USE A TOOL now and return a single JSON tool-call object only (no prose).";
+                 let reminder = echoShape
+                   ? `SYSTEM NOTICE (ECHO DETECTED): Your previous response contained a tool call emitted AS TEXT instead of being dispatched. Reply again with ONLY the single tool call, as one flat JSON object like {"tool": "tool_name", "args": {...}}. No prose. No XML tags. No code fences.`
+                   : "SYSTEM NOTICE: You did not call a tool. If you are finished, output 'TASK_COMPLETED'. If you cannot complete the task, output 'TASK_FAILED'. If not, USE A TOOL now and return a single JSON tool-call object only (no prose).";
                  if (toolsEnabled) {
                    if (allowFileSystem && suggestedReadPath && noToolCallCount <= 3) {
                      const escapedPath = suggestedReadPath.replace(/\\/g, "\\\\").replace(/"/g, '\\"');

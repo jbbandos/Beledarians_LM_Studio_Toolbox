@@ -496,6 +496,25 @@ function parseToolCallFromContent(text: string): ParsedToolCall | null {
       }
       if (foundParam) tagArgs = collected;
     }
+    // Accept the equals-sign parameter form some models emit: <parameter=name>value</parameter>
+    if (!tagArgs) {
+      const eqParamRe = /<parameter\s*=\s*"?([A-Za-z_][\w.-]*)?"?\s*>([\s\S]*?)<\/parameter>/gi;
+      const eqCollected: Record<string, unknown> = {};
+      let eqFound = false;
+      let em;
+      while ((em = eqParamRe.exec(inner)) !== null) {
+        eqFound = true;
+        const eqName = em[1] || `arg${Object.keys(eqCollected).length}`;
+        const rawVal = em[2].trim();
+        const parsedVal = tryParseJson(rawVal);
+        eqCollected[eqName] = parsedVal === undefined ? rawVal : parsedVal;
+      }
+      if (eqFound) tagArgs = eqCollected;
+    }
+    // An empty <function=name></function> is a no-argument tool call.
+    if (!tagArgs && !inner.trim()) {
+      tagArgs = {};
+    }
     if (!tagArgs) {
       const bareParsed = tryParseJson(inner.trim());
       if (isRecord(bareParsed)) tagArgs = bareParsed;

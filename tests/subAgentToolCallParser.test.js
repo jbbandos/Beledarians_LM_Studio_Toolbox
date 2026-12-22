@@ -661,3 +661,21 @@ test("parseLooseObject handles escaped quotes and backslashes inside single-quot
   assert.equal(withUnknownBackslashAndStandardEscapes.toolCall.args.file_name, "C:\\Users\\work\\demo.txt");
   assert.equal(withUnknownBackslashAndStandardEscapes.toolCall.args.content, "line1\nline2\tA");
 });
+
+test("parses equals-sign parameter form <parameter=name>value</parameter>", () => {
+  const parsed = parseSubAgentResponseMessage({
+    content: "\x1c\n<function=read_file>\n<parameter=file_name>\nworkspace/notes.md\n</parameter>\n</function>\n",
+  });
+  assert.equal(parsed.toolCallSource, "content");
+  assert.equal(parsed.toolCall.tool, "read_file");
+  assert.equal(parsed.toolCall.args.file_name, "workspace/notes.md");
+});
+
+test("parses empty <function=name></function> as a no-argument tool call", () => {
+  const parsed = parseSubAgentResponseMessage({
+    content: "\x1c\n<function=list_directory>\n</function>\n",
+  });
+  assert.equal(parsed.toolCallSource, "content");
+  assert.equal(parsed.toolCall.tool, "list_directory");
+  assert.deepEqual(parsed.toolCall.args, {});
+});
