@@ -471,6 +471,15 @@ function parseToolCallObject(candidate: unknown, originalText: string): ParsedTo
 
 function parseToolCallFromContent(text: string): ParsedToolCall | null {
   if (!text.trim()) return null;
+  // A valid whole-content JSON tool call wins over tag matching: the JSON
+  // args may legitimately embed <function=...> example strings.
+  {
+    const wholeCall = tryParseJson(text.trim());
+    if (wholeCall !== undefined) {
+      const fastToolCall = parseToolCallObject(wholeCall, text);
+      if (fastToolCall) return fastToolCall;
+    }
+  }
   const legacyCall = parseToolCallFromLegacySyntax(text);
   if (legacyCall) return legacyCall;
   const fnTagMatch = text.match(/<function\s*=\s*([a-zA-Z_][\w.-]*)\s*>([\s\S]*?)<\/function>/i);

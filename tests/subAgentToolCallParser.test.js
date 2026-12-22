@@ -679,3 +679,11 @@ test("parses empty <function=name></function> as a no-argument tool call", () =>
   assert.equal(parsed.toolCall.tool, "list_directory");
   assert.deepEqual(parsed.toolCall.args, {});
 });
+
+test("RC6: flat-JSON save_file with embedded <function=...> examples in content wins over tag matching", () => {
+  const parsed = parseSubAgentResponseMessage({
+    content: '{"tool": "save_file", "args": {"file_name": "report.md", "content": "# R\\n\\nQwen4 emitted <function=name><parameter=arg>value</parameter></function> blocks.\\n"}}',
+  });
+  assert.equal(parsed.toolCall.tool, "save_file");
+  assert.equal(parsed.toolCall.args.file_name, "report.md");
+});
